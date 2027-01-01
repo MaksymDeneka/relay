@@ -87,6 +87,9 @@ test('Apple services go direct for a proxied device, without opening a way aroun
   // Private Relay would carry Safari's traffic around the proxy.
   assert.equal(exceptPrivateRelay.invert, true);
   assert.ok(exceptPrivateRelay.domain.includes('mask-h2.icloud.com'));
+  // It also answers on its DNS alias and on bare Apple addresses.
+  assert.ok(!apple.domain_suffix.some((d) => '.mask.apple-dns.net'.endsWith(`.${d}`)));
+  assert.equal(apple.ip_cidr, undefined);
 });
 
 test('own dashboard bypasses the proxy only on its ports, matched before sniffing', () => {
