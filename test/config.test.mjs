@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { renderRules } from '../lib/pf.mjs';
-import { buildConfig, DIRECT_TAG, deviceTarget, structureHash } from '../lib/singbox.mjs';
+import { appleTarget, buildConfig, DIRECT_TAG, deviceTarget, structureHash } from '../lib/singbox.mjs';
 
 const ports = { redirect: 17890, dns: 15353, clash: 19090, direct: 17891 };
 const proxies = [
@@ -66,10 +66,27 @@ test('the Direct hop never carries UDP, not even before the dashboard exception'
 
 test('selector tags carry the restart epoch, so cached choices from an earlier run never apply', () => {
   const config = buildConfig({ devices, proxies, ports, clashSecret: 's', epoch: 'k1' });
-  const tags = config.outbounds.filter((o) => o.type === 'selector').map((o) => o.tag);
-  assert.deepEqual(tags, ['dev-d1.k1', 'dev-d2.k1', 'dev-d3.k1']);
+  const selectors = config.outbounds.filter((o) => o.type === 'selector');
+  const tags = ['dev-d1.k1', 'dev-d2.k1', 'dev-d3.k1'];
+  const appleTags = tags.map((tag) => `apple-${tag}`);
+  assert.deepEqual(selectors.map((o) => o.tag), [...tags, ...appleTags]);
   assert.deepEqual(config.route.rules.filter((r) => r.source_ip_cidr).map((r) => r.outbound), tags);
-  assert.deepEqual(config.outbounds.filter((o) => o.type === 'selector').map((o) => o.default), ['p-aaa', 'direct-guarded', 'block']);
+  assert.deepEqual(config.route.rules.filter((r) => r.type === 'logical').map((r) => r.outbound), appleTags);
+  assert.deepEqual(selectors.map((o) => o.default), ['p-aaa', 'direct-guarded', 'block', 'direct-guarded', 'direct-guarded', 'block']);
+});
+
+test('Apple services go direct for a proxied device, without opening a way around the proxy', () => {
+  assert.deepEqual(devices.map((d) => appleTarget(d, proxies)), [DIRECT_TAG, DIRECT_TAG, 'block']);
+  const { rules } = buildConfig({ devices, proxies, ports, clashSecret: 's' }).route;
+  const index = rules.findIndex((r) => r.type === 'logical');
+  // Before sniffing, or an app could claim an Apple name in its TLS hello.
+  assert.ok(index < rules.findIndex((r) => r.action === 'sniff'));
+  const [apple, exceptPrivateRelay] = rules[index].rules;
+  assert.deepEqual(apple.source_ip_cidr, ['192.168.0.201/32']);
+  assert.ok(apple.domain_suffix.includes('apple.com'));
+  // Private Relay would carry Safari's traffic around the proxy.
+  assert.equal(exceptPrivateRelay.invert, true);
+  assert.ok(exceptPrivateRelay.domain.includes('mask-h2.icloud.com'));
 });
 
 test('own dashboard bypasses the proxy only on its ports, matched before sniffing', () => {

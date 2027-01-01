@@ -10,12 +10,13 @@ DNS server; every other device on the network keeps using the normal router.
 
 ```
 iPhone ──(router = this Mac)──▶ pf rdr ──▶ sing-box ──▶ SOCKS5/HTTP proxy ──▶ internet
+                                               └──▶ Apple services, directly
 ```
 
 - **pf** (the macOS firewall) loads rules into the anchor `com.apple/relay`; `/etc/pf.conf`
   is not edited. For listed device IPs only, it redirects outbound TCP to sing-box's
   `redirect` listener and DNS to sing-box's DNS listener. All other traffic those devices send
-  to the internet (UDP, ICMP) is dropped, so nothing bypasses the proxy.
+  to the internet (UDP, ICMP) is dropped, so it can't bypass the proxy.
 - **sing-box** answers DNS with fake IPs (198.18.0.0/15), so each proxy receives the real
   domain name and resolves it on its side. Every device has its own selector, so switching one
   device between existing proxies, Direct and Block takes effect immediately and doesn't drop
@@ -31,6 +32,10 @@ iPhone ──(router = this Mac)──▶ pf rdr ──▶ sing-box ──▶ SO
   device between Proxy, Direct and Block normally takes effect without restarting sing-box.
   The exception is leaving a session **new proxy** made: the session is removed, which restarts
   sing-box.
+- Apple's own services (App Store, updates, iCloud, push and other iOS system traffic) use this
+  Mac's connection in Proxy mode too, so Apple sees your real IP; Block blocks them as well. They
+  share port 443 with every other app, so they are matched by name: `APPLE_DOMAINS` in
+  `lib/singbox.mjs`. iCloud Private Relay is the exception and stays on the proxy.
 - DNS from devices gets fake-IP answers for A records only; other query types are refused.
 - When the service stops, the anchor keeps only the block rules, so devices that still use this
   Mac as their router get no internet instead of being forwarded unproxied (macOS may have IP
