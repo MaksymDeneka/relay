@@ -35,7 +35,8 @@ iPhone ──(router = this Mac)──▶ pf rdr ──▶ sing-box ──▶ SO
 - Apple's own services (App Store, updates, iCloud, push and other iOS system traffic) use this
   Mac's connection in Proxy mode too, so Apple sees your real IP; Block blocks them as well. They
   share port 443 with every other app, so they are matched by name: `APPLE_DOMAINS` in
-  `lib/singbox.mjs`. iCloud Private Relay is the exception and stays on the proxy.
+  `lib/singbox.mjs`, plus Apple's own address block 17.0.0.0/8. iCloud Private Relay is the exception:
+  it never goes direct, and DNS tells phones this network doesn't support it.
 - DNS from devices gets fake-IP answers for A records only; other query types are refused.
 - When the service stops, the anchor keeps only the block rules, so devices that still use this
   Mac as their router get no internet instead of being forwarded unproxied (macOS may have IP
