@@ -70,12 +70,16 @@ test('the provider label is the row’s own, then the one given, then the gatewa
 test('connection strings import back as the same proxy', () => {
   for (const proxy of [
     { type: 'socks5', host: 'h.example', port: 1, username: 'us@er', password: 'p:w/#%,; é' },
+    { type: 'socks5', host: 'h.example', port: 1, username: 'u:x', password: 'p' },
+    { type: 'socks5', host: 'h.example', port: 1, username: 'u', password: 'p' },
     { type: 'http', host: 'h.example', port: 1, username: 'u', password: '' },
     { type: 'socks5', host: '1.2.3.4', port: 1, username: '', password: '' },
   ]) {
-    const back = parseProxyList(connectionStrings(proxy).url).proxies[0];
-    for (const key of Object.keys(proxy)) assert.equal(back[key], proxy[key], key);
+    const { url, plain } = connectionStrings(proxy);
+    for (const text of plain ? [url, plain] : [url]) {
+      const back = parseProxyList(text).proxies[0];
+      for (const key of Object.keys(proxy)) assert.equal(back[key], proxy[key], `${text}: ${key}`);
+    }
   }
   assert.equal(connectionStrings({ type: 'socks5', host: 'h.example', port: 1, username: 'u', password: 'p' }).plain, 'h.example:1:u:p');
-  assert.equal(connectionStrings({ type: 'socks5', host: 'h.example', port: 1, username: 'u:x', password: 'p' }).plain, null);
 });

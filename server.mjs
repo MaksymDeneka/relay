@@ -272,7 +272,8 @@ async function rotateDevice(device) {
         failure = 'the provider kept giving an exit IP already in use';
         continue;
       }
-      const proxy = { ...candidate, rotated: true, addedAt: Date.now(), lastCheck: result };
+      // The label can have been edited during the check.
+      const proxy = { ...candidate, provider: template.provider, rotated: true, addedAt: Date.now(), lastCheck: result };
       const previous = device.proxyId;
       store.data.proxies.push(proxy);
       device.mode = 'proxy';
@@ -386,7 +387,7 @@ async function handleApi(req, res, url) {
     store.save();
     const report = added.length ? await applyAndReport() : { applied: true };
     if (check && added.length) runChecks(added).catch(() => {});
-    return send(res, 200, { added: added.length, ids: added.map((p) => p.id), duplicates: proxies.length - added.length, errors, ...report });
+    return send(res, 200, { added: added.length, proxies: added.map((p) => publicProxy(p, store.data.devices)), duplicates: proxies.length - added.length, errors, ...report });
   }
 
   // Kept out of /state, which every open dashboard polls: this one includes the password.

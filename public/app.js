@@ -275,7 +275,7 @@ function renderProxies() {
   fill(
     els.proxyActions,
     n ? h('button', { class: 'link', text: `Clear selection`, onclick: () => { ui.selected.clear(); renderProxies(); } }) : null,
-    n ? h('button', { class: 'link', text: `Label ${n}`, onclick: () => openLabel([...ui.selected]) }) : null,
+    n ? h('button', { class: 'link', text: `Label ${n}`, onclick: () => openLabel([...ui.selected].map(proxyById)) }) : null,
     n ? h('button', { class: 'link', text: `Check ${n}`, onclick: () => startChecks([...ui.selected]) }) : null,
     n ? h('button', { class: 'link danger', text: `Delete ${n}`, onclick: deleteSelected }) : null,
     !n && total ? h('button', { class: 'link', text: 'Check all', disabled: checking, onclick: () => startChecks(null) }) : null,
@@ -293,7 +293,7 @@ function renderProxies() {
       'tr',
       { 'data-key': p.id },
       h('td', { class: 'pick' }, h('input', { type: 'checkbox', checked: ui.selected.has(p.id) ? 'checked' : null, 'aria-label': `Select ${p.label}`, onchange: (e) => { e.target.checked ? ui.selected.add(p.id) : ui.selected.delete(p.id); renderProxies(); } })),
-      h('td', {}, h('button', { class: 'who', text: p.label, title: 'Provider and connection string', onclick: () => openProxy(p.id) }), h('span', { class: 'm', text: [p.provider, p.type === 'http' ? 'HTTP' : null].filter(Boolean).map((t) => `  ${t}`).join(' ·') })),
+      h('td', {}, h('button', { class: 'who', text: p.label, title: 'Provider and connection string', onclick: () => openProxy(proxyById(p.id)) }), h('span', { class: 'm', text: [p.provider, p.type === 'http' ? 'HTTP' : null].filter(Boolean).map((t) => `  ${t}`).join(' ·') })),
       h('td', { class: 'exit' }, p.checking ? h('span', { class: 'm', text: 'Checking…' }) : check?.ok ? [h('span', { class: 'mono', text: check.ip }), h('span', { class: 'm', text: `  ${place(check)}` })] : check ? h('span', { class: 'm err', text: check.error }) : h('span', { class: 'm', text: '—' })),
       h('td', { class: 'lat m', text: check?.ok ? `${(check.ms / 1000).toFixed(1)} s` : '' }),
       h('td', { class: 'used m', text: p.usedBy.map((id) => deviceById(id)?.name).filter(Boolean).join(', ') }),
@@ -422,7 +422,7 @@ function openDialog(title, body, footer) {
       footer ? h('div', { class: 'dlg-foot' }, footer) : null,
     ),
   );
-  dialog.showModal();
+  if (!dialog.open) dialog.showModal();
   // showModal focuses the first control (Close); keep the ring off until the keyboard is used.
   if (document.activeElement?.textContent === 'Close') document.activeElement.blur();
 }
@@ -533,8 +533,9 @@ function providerInput(value = '') {
 }
 
 /** Provider label for one or more proxies; for one, also its connection string. */
-function openLabel(ids, extra = null, title = `Label ${ids.length} prox${ids.length === 1 ? 'y' : 'ies'}`) {
-  const current = new Set(ids.map((id) => proxyById(id)?.provider ?? ''));
+function openLabel(proxies, extra = null, title = `Label ${proxies.length} prox${proxies.length === 1 ? 'y' : 'ies'}`) {
+  const ids = proxies.map((p) => p.id);
+  const current = new Set(proxies.map((p) => p.provider));
   const [input, names] = providerInput(current.size === 1 ? [...current][0] : '');
   const error = h('div', { class: 'err' });
   const save = h('button', {
@@ -558,15 +559,14 @@ function openLabel(ids, extra = null, title = `Label ${ids.length} prox${ids.len
   openDialog(title, [h('div', { class: 'field' }, h('label', { text: 'Provider' }), input, names), extra, error], [h('span', { class: 'spacer' }), save]);
 }
 
-async function openProxy(id) {
-  const proxy = proxyById(id);
+async function openProxy(proxy) {
   if (!proxy) return;
   const strings = h('div', { class: 'field' }, h('label', { text: 'Connection string' }), h('div', { class: 'hint', text: 'Loading…' }));
-  openLabel([id], strings, proxy.label);
+  openLabel([proxy], strings, proxy.label);
   document.activeElement?.blur();
   try {
-    const { url, plain } = await api('GET', `/proxies/${id}`);
-    fill(strings, h('label', { text: 'Connection string' }), [plain, url].filter(Boolean).map(copyRow), h('div', { class: 'hint', text: proxy.hasPassword ? 'Includes the password.' : 'This proxy has no password.' }));
+    const { url, plain } = await api('GET', `/proxies/${proxy.id}`);
+    fill(strings, h('label', { text: 'Connection string' }), [url, plain].filter(Boolean).map(copyRow), h('div', { class: 'hint', text: proxy.hasPassword ? 'Includes the password.' : 'This proxy has no password.' }));
   } catch (e) {
     fill(strings, h('label', { text: 'Connection string' }), h('div', { class: 'err', text: e.message }));
   }
@@ -607,7 +607,7 @@ function openImport() {
         await refresh();
         if (res.added) pollChecks();
         // One new proxy: show what was added. Several: the list shows them, each opens the same view.
-        if (!res.errors.length && res.added === 1) openProxy(res.ids[0]);
+        if (!res.errors.length && res.added === 1) openProxy(res.proxies[0]);
         else if (!res.errors.length) dialog.close();
         else fill(result, h('div', { class: 'err', text: parts }), res.errors.slice(0, 6).map((e) => h('div', { class: 'mono', text: `line ${e.line}: ${e.text}` })));
       } catch (e) {
