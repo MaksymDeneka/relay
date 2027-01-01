@@ -206,6 +206,8 @@ function validateDevice(input, existingId) {
 function validateTarget(device, input) {
   if (input.off !== undefined) {
     if (typeof input.off !== 'boolean') throw new HttpError(400, 'off must be true or false.');
+    // Only switch on the route the user was looking at: it can have changed in another tab.
+    if (!input.off && device.off && input.rev !== (device.rev ?? 0)) throw new HttpError(409, 'The route changed in the meantime. Check it, then switch on again.');
     device.off = input.off;
   }
   if (input.mode !== undefined) {

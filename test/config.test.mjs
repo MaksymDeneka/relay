@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { renderRules } from '../lib/pf.mjs';
-import { normalizeState } from '../lib/store.mjs';
+import { normalizeState, savedState } from '../lib/store.mjs';
 import { appleTarget, buildConfig, DIRECT_TAG, deviceTarget, structureHash } from '../lib/singbox.mjs';
 
 const ports = { redirect: 17890, dns: 15353, clash: 19090, direct: 17891 };
@@ -32,10 +32,26 @@ test('a device switched off is blocked, Apple included, whatever its route', () 
   }
 });
 
-test('a device saved as blocked with a proxy loads switched off, with that proxy as its route', () => {
+test('devices blocked by an older version load switched off, and off devices are saved as blocked', () => {
   const load = (device) => normalizeState({ proxies, devices: [device] }).devices[0];
   assert.deepEqual(load({ id: 'd', mode: 'block', proxyId: 'aaa' }), { id: 'd', mode: 'proxy', proxyId: 'aaa', off: true });
-  assert.equal(load({ id: 'd', mode: 'block', proxyId: 'gone' }).mode, 'block');
+  // Without a saved proxy it was blocked just the same, so a new route must not turn it on.
+  assert.deepEqual(load({ id: 'd', mode: 'block', proxyId: null }), { id: 'd', mode: 'block', proxyId: null, off: true });
+
+  for (const device of [
+    { id: 'd', mode: 'proxy', proxyId: 'aaa', off: true },
+    { id: 'd', mode: 'direct', proxyId: null, off: true },
+    { id: 'd', mode: 'proxy', proxyId: 'aaa', off: false },
+    { id: 'd', mode: 'block', proxyId: null, off: false },
+  ]) {
+    const [saved] = savedState({ settings: {}, proxies, devices: [device] }).devices;
+    // An older version only knows modes, and must not bring an off device online after a rollback.
+    if (device.off) assert.equal(saved.mode, 'block');
+    assert.deepEqual(load(saved), device);
+  }
+  // Blocked or turned on by an older version after a rollback: its choice wins over what was saved beside it.
+  assert.equal(load({ id: 'd', mode: 'block', proxyId: 'aaa', off: false }).off, true);
+  assert.equal(load({ id: 'd', mode: 'proxy', proxyId: 'aaa', off: true, route: 'direct' }).off, false);
 });
 
 test('config routes each device by source IP through its selector', () => {

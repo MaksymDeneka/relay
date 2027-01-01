@@ -357,20 +357,25 @@ async function checkDevice(device) {
   }
 }
 
+/** The server refuses this if the route is no longer the one shown here. */
+const switchOn = (device) => ({ off: false, rev: device.rev ?? 0 });
+
 /** Allow or block a device without touching its route. */
 function toggleDevice(device) {
-  if (!hasRoute(device)) return openPicker(device);
-  setRoute(device, { off: !device.off }, `${device.name}: internet ${device.off ? 'on' : 'off'}`);
+  if (!hasRoute(device)) return openPicker(device, true);
+  setRoute(device, device.off ? switchOn(device) : { off: true }, (saved) => `${device.name}: internet ${saved.off ? 'off' : 'on'}`);
 }
 
 async function setRoute(device, change, message) {
   try {
-    report(await api('PATCH', `/devices/${device.id}`, change), message);
+    const result = await api('PATCH', `/devices/${device.id}`, change);
+    report(result, typeof message === 'function' ? message(result.device) : message);
     await refresh();
     const proxy = proxyById(deviceById(device.id)?.proxyId);
     if (change.proxyId && proxy && (!proxy.lastCheck || Date.now() - proxy.lastCheck.at > 10 * 60 * 1000)) startChecks([proxy.id]);
   } catch (e) {
     toast(e.message, true);
+    refresh();
   }
 }
 
@@ -446,13 +451,14 @@ dialog.addEventListener('click', (e) => {
   if (e.target === dialog) dialog.close();
 });
 
-function openPicker(device) {
+/** `turnOn`: opened from the switch of a device without a route, so picking one also switches it on. */
+function openPicker(device, turnOn = false) {
   const search = h('input', { class: 'input', type: 'search', placeholder: 'Search proxies' });
   const list = h('div', { class: 'options' });
   const choose = (change, message) => {
     dialog.close();
-    // Picking a first route turns a device on by itself; one switched off stays off until switched on.
-    setRoute(device, change, device.off ? `${message} (internet still off)` : message);
+    // A device that is off stays off until its switch is used.
+    setRoute(device, turnOn ? { ...change, ...switchOn(device) } : change, (saved) => (saved.off ? `${message} (internet still off)` : message));
   };
   const option = (title, meta, tag, current, onclick) =>
     h('button', { class: `option${current ? ' current' : ''}`, onclick }, h('div', { class: 'grow' }, h('div', { class: 'who', text: title }), meta ? h('div', { class: 'm', text: meta }) : null), tag ? h('span', { class: 'tag', text: tag }) : null);
