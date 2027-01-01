@@ -19,21 +19,23 @@ iPhone ──(router = this Mac)──▶ pf rdr ──▶ sing-box ──▶ SO
   to the internet (UDP, ICMP) is dropped, so it can't bypass the proxy.
 - **sing-box** answers DNS with fake IPs (198.18.0.0/15), so each proxy receives the real
   domain name and resolves it on its side. Every device has its own selector, so switching one
-  device between existing proxies, Direct and Block takes effect immediately and doesn't drop
+  device between existing proxies, Direct and off takes effect immediately and doesn't drop
   other devices' connections. Adding or removing a device or a proxy restarts sing-box, so
   every device reconnects once. That includes **new proxy**, and moving a device off a session
   **new proxy** made (the session is removed then).
 - Relay doesn't need or enable IP forwarding, and the Mac's own traffic is never touched.
-- Modes per device: **Proxy** (chosen proxy), **Direct** (this Mac's own connection),
-  **Block** (no internet). If a device's proxy is deleted, the device is blocked, not leaked.
+- Routes per device: **Proxy** (chosen proxy) or **Direct** (this Mac's own connection). The switch
+  beside the route turns the device's internet off and on and leaves the route saved; changing the
+  route of a device that is off doesn't turn it on. A device without a route, for example because its
+  proxy was deleted, is blocked, not leaked.
   Direct mode resolves names on the Mac and refuses loopback and tailnet addresses, so a device
   can't reach services that only listen on this Mac. It is a selector choice like a proxy (a
   hop through a loopback SOCKS listener, port 17891, where that check runs), so switching any
-  device between Proxy, Direct and Block normally takes effect without restarting sing-box.
+  device between Proxy, Direct and off normally takes effect without restarting sing-box.
   The exception is leaving a session **new proxy** made: the session is removed, which restarts
   sing-box.
 - Apple's own services (App Store, updates, iCloud, push and other iOS system traffic) use this
-  Mac's connection in Proxy mode too, so Apple sees your real IP; Block blocks them as well. They
+  Mac's connection in Proxy mode too, so Apple sees your real IP; switching a device off blocks them as well. They
   share port 443 with every other app, so they are matched by name: `APPLE_DOMAINS` in
   `lib/singbox.mjs`. Connections to a bare Apple IP address stay on the proxy. So does iCloud Private
   Relay, and DNS tells phones this network doesn't support it.

@@ -87,8 +87,23 @@ test('New proxy gives a device a fresh, checked session and retires the one it m
     await api('PATCH', `/devices/${added.device.id}`, { proxyId: original.id });
     assert.deepEqual((await api('GET', '/state')).body.proxies.map((p) => p.id), [original.id]);
 
-    // So does switching a phone on a fresh session to Direct.
-    await api('POST', `/devices/${added.device.id}/rotate`);
+    // Switching a phone off keeps its fresh session, so switching it on brings the same one back.
+    const kept = (await api('POST', `/devices/${added.device.id}/rotate`)).body.proxy.id;
+    for (const off of [true, false]) {
+      const { rev } = (await api('GET', '/state')).body.devices[0];
+      await api('PATCH', `/devices/${added.device.id}`, { off, rev });
+      const { devices, proxies } = (await api('GET', '/state')).body;
+      assert.deepEqual([devices[0].off, devices[0].mode, devices[0].proxyId], [off, 'proxy', kept]);
+      assert.ok(proxies.some((p) => p.id === kept));
+    }
+
+    // Switching on from a dashboard that hasn't seen the latest route is refused; off always works.
+    const { rev } = (await api('PATCH', `/devices/${added.device.id}`, { off: true })).body.device;
+    await api('PATCH', `/devices/${added.device.id}`, { proxyId: kept });
+    assert.equal((await api('PATCH', `/devices/${added.device.id}`, { off: false, rev })).status, 409);
+    assert.equal((await api('GET', '/state')).body.devices[0].off, true);
+
+    // Moving it to Direct retires the session.
     await api('PATCH', `/devices/${added.device.id}`, { mode: 'direct' });
     const after = (await api('GET', '/state')).body;
     assert.deepEqual(after.proxies.map((p) => p.id), [original.id]);
@@ -156,9 +171,9 @@ test('a route change during the check wins over the pending new proxy', async ()
     const { body: added } = await api('POST', '/devices', { name: 'Phone', ip: '192.168.250.79', proxyId: original.id });
     const pending = api('POST', `/devices/${added.device.id}/rotate`);
     await new Promise((r) => setTimeout(r, 100));
-    // Block and back again: the route looks the same, but the newer choice still wins.
-    await api('PATCH', `/devices/${added.device.id}`, { mode: 'block' });
-    await api('PATCH', `/devices/${added.device.id}`, { mode: 'proxy', proxyId: original.id });
+    // Off and on again: the route looks the same, but the newer choice still wins.
+    const { rev } = (await api('PATCH', `/devices/${added.device.id}`, { off: true })).body.device;
+    assert.equal((await api('PATCH', `/devices/${added.device.id}`, { off: false, rev })).status, 200);
     const result = await pending;
     assert.equal(result.status, 409);
     const state = (await api('GET', '/state')).body;

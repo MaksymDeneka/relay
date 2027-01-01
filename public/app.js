@@ -103,7 +103,8 @@ const place = (c) => [c.city, c.region && c.region !== c.city ? c.region : null,
 const proxyById = (id) => data?.proxies.find((p) => p.id === id);
 const deviceById = (id) => data?.devices.find((d) => d.id === id);
 const macAddress = () => data?.network.interfaces.find((i) => i.primary) ?? data?.network.interfaces[0];
-const routeName = (d) => (d.mode === 'direct' ? 'Direct' : d.mode === 'block' || !proxyById(d.proxyId) ? 'Blocked' : proxyById(d.proxyId).label);
+const hasRoute = (d) => d.mode === 'direct' || (d.mode === 'proxy' && Boolean(proxyById(d.proxyId)));
+const routeName = (d) => (d.mode === 'direct' ? 'Direct' : hasRoute(d) ? proxyById(d.proxyId).label : 'Pick a route');
 
 /* ---------- layout ---------- */
 
@@ -203,7 +204,7 @@ function deviceRow(device) {
   const seen = stats?.lastSeen;
   const online = (stats?.connections ?? 0) > 0;
   const proxy = device.mode === 'proxy' ? proxyById(device.proxyId) : null;
-  const blocked = device.mode === 'block' || (device.mode === 'proxy' && !proxy);
+  const on = hasRoute(device) && !device.off;
   // patchRows keeps cells whose markup is unchanged, along with their old handlers, so handlers
   // look the device up when clicked instead of closing over this render's copy.
   const act = (fn) => () => {
@@ -212,7 +213,7 @@ function deviceRow(device) {
   };
 
   let exit;
-  if (blocked) exit = h('div', { class: 'm', text: 'No internet' });
+  if (!on) exit = h('div', { class: 'm', text: 'No internet' });
   else if (device.mode === 'direct') exit = [h('div', { class: 'v', text: 'This Mac' }), h('div', { class: 'm' }, h('button', { class: 'link', text: 'check', onclick: act(checkDevice) }))];
   else if (proxy.checking) exit = h('div', { class: 'm', text: 'Checking…' });
   else if (proxy.lastCheck?.ok) {
@@ -239,7 +240,12 @@ function deviceRow(device) {
     h(
       'td',
       { 'data-label': 'Route' },
-      h('button', { class: `route${blocked ? ' block' : ''}`, text: routeName(device), onclick: act(openPicker) }),
+      h(
+        'div',
+        { class: 'route-row' },
+        h('button', { class: 'switch', role: 'switch', 'aria-checked': String(on), 'aria-label': `Internet for ${device.name}`, title: on ? 'Turn internet off. The route stays saved.' : 'Turn internet on', onclick: act(toggleDevice) }),
+        h('button', { class: `route${on ? '' : ' off'}`, text: routeName(device), onclick: act(openPicker) }),
+      ),
       data.proxies.some((p) => p.rotatable)
         ? h('div', { class: 'm' }, proxy?.provider ? `${proxy.provider} · ` : null, h('button', { class: 'link', text: ui.rotating.has(device.id) ? 'getting new proxy…' : 'new proxy', title: 'New exit IP. Every phone reconnects for a moment.', disabled: ui.rotating.has(device.id), onclick: act(newProxy) }))
         : device.mode === 'proxy' && data.proxies.length > 1
@@ -351,14 +357,25 @@ async function checkDevice(device) {
   }
 }
 
+/** The server refuses this if the route is no longer the one shown here. */
+const switchOn = (device) => ({ off: false, rev: device.rev ?? 0 });
+
+/** Allow or block a device without touching its route. */
+function toggleDevice(device) {
+  if (!hasRoute(device)) return openPicker(device, true);
+  setRoute(device, device.off ? switchOn(device) : { off: true }, (saved) => `${device.name}: internet ${saved.off ? 'off' : 'on'}`);
+}
+
 async function setRoute(device, change, message) {
   try {
-    report(await api('PATCH', `/devices/${device.id}`, change), message);
+    const result = await api('PATCH', `/devices/${device.id}`, change);
+    report(result, typeof message === 'function' ? message(result.device) : message);
     await refresh();
     const proxy = proxyById(deviceById(device.id)?.proxyId);
     if (change.proxyId && proxy && (!proxy.lastCheck || Date.now() - proxy.lastCheck.at > 10 * 60 * 1000)) startChecks([proxy.id]);
   } catch (e) {
     toast(e.message, true);
+    refresh();
   }
 }
 
@@ -434,12 +451,14 @@ dialog.addEventListener('click', (e) => {
   if (e.target === dialog) dialog.close();
 });
 
-function openPicker(device) {
+/** `turnOn`: opened from the switch of a device without a route, so picking one also switches it on. */
+function openPicker(device, turnOn = false) {
   const search = h('input', { class: 'input', type: 'search', placeholder: 'Search proxies' });
   const list = h('div', { class: 'options' });
   const choose = (change, message) => {
     dialog.close();
-    setRoute(device, change, message);
+    // A device that is off stays off until its switch is used.
+    setRoute(device, turnOn ? { ...change, ...switchOn(device) } : change, (saved) => (saved.off ? `${message} (internet still off)` : message));
   };
   const option = (title, meta, tag, current, onclick) =>
     h('button', { class: `option${current ? ' current' : ''}`, onclick }, h('div', { class: 'grow' }, h('div', { class: 'who', text: title }), meta ? h('div', { class: 'm', text: meta }) : null), tag ? h('span', { class: 'tag', text: tag }) : null);
@@ -452,7 +471,6 @@ function openPicker(device) {
     fill(
       list,
       q ? null : option('Direct', 'This Mac’s own connection, no proxy', null, device.mode === 'direct', () => choose({ mode: 'direct' }, `${device.name}: direct`)),
-      q ? null : option('Block', 'No internet', null, device.mode === 'block', () => choose({ mode: 'block' }, `${device.name}: blocked`)),
       proxies.slice(0, 200).map((p) => {
         const current = device.mode === 'proxy' && device.proxyId === p.id;
         const others = p.usedBy.filter((id) => id !== device.id).map((id) => deviceById(id)?.name).filter(Boolean);
