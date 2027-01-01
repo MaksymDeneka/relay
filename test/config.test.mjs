@@ -42,16 +42,16 @@ test('devices blocked by an older version load switched off, and off devices are
     { id: 'd', mode: 'proxy', proxyId: 'aaa', off: true },
     { id: 'd', mode: 'direct', proxyId: null, off: true },
     { id: 'd', mode: 'proxy', proxyId: 'aaa', off: false },
-    { id: 'd', mode: 'block', proxyId: null, off: false },
+    { id: 'd', mode: 'direct', proxyId: null, off: false },
   ]) {
     const [saved] = savedState({ settings: {}, proxies, devices: [device] }).devices;
     // An older version only knows modes, and must not bring an off device online after a rollback.
     if (device.off) assert.equal(saved.mode, 'block');
     assert.deepEqual(load(saved), device);
+    // After a rollback, what the older version sets wins: it changes the mode and keeps the rest.
+    assert.equal(load({ ...saved, mode: 'block' }).off, true);
+    assert.equal(load({ ...saved, mode: 'proxy', proxyId: 'aaa' }).off, false);
   }
-  // Blocked or turned on by an older version after a rollback: its choice wins over what was saved beside it.
-  assert.equal(load({ id: 'd', mode: 'block', proxyId: 'aaa', off: false }).off, true);
-  assert.equal(load({ id: 'd', mode: 'proxy', proxyId: 'aaa', off: true, route: 'direct' }).off, false);
 });
 
 test('config routes each device by source IP through its selector', () => {
