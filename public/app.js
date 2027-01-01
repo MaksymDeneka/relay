@@ -427,6 +427,9 @@ function openDialog(title, body, footer) {
   if (document.activeElement?.textContent === 'Close') document.activeElement.blur();
 }
 
+/** Whether the dialog this element was made for is still the open one. */
+const showing = (el) => dialog.open && dialog.contains(el);
+
 dialog.addEventListener('click', (e) => {
   if (e.target === dialog) dialog.close();
 });
@@ -545,7 +548,7 @@ function openLabel(proxies, extra = null, title = `Label ${proxies.length} prox$
       save.disabled = true;
       try {
         await api('POST', '/proxies/label', { ids, provider: input.value });
-        dialog.close();
+        if (showing(save)) dialog.close();
         ui.selected.clear();
         toast('Saved');
         refresh();
@@ -604,12 +607,12 @@ function openImport() {
         const res = await api('POST', '/proxies/import', { text: text.value, provider: provider.value, check: true });
         const parts = [`${res.added} added`, res.duplicates ? `${res.duplicates} already listed` : null, res.errors.length ? `${res.errors.length} lines not understood` : null].filter(Boolean).join(' · ');
         report(res, parts);
-        await refresh();
-        if (res.added) pollChecks();
+        refresh().then(() => res.added && pollChecks());
         // One new proxy: show what was added. Several: the list shows them, each opens the same view.
-        if (!res.errors.length && res.added === 1) openProxy(res.proxies[0]);
-        else if (!res.errors.length) dialog.close();
-        else fill(result, h('div', { class: 'err', text: parts }), res.errors.slice(0, 6).map((e) => h('div', { class: 'mono', text: `line ${e.line}: ${e.text}` })));
+        // If this dialog was closed while importing, leave whatever is open now alone.
+        if (!res.errors.length) {
+          if (showing(go)) res.added === 1 ? openProxy(res.proxies[0]) : dialog.close();
+        } else fill(result, h('div', { class: 'err', text: parts }), res.errors.slice(0, 6).map((e) => h('div', { class: 'mono', text: `line ${e.line}: ${e.text}` })));
       } catch (e) {
         fill(result, h('div', { class: 'err', text: e.message }));
       }
