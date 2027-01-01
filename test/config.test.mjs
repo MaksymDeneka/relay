@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { renderRules } from '../lib/pf.mjs';
+import { normalizeState } from '../lib/store.mjs';
 import { appleTarget, buildConfig, DIRECT_TAG, deviceTarget, structureHash } from '../lib/singbox.mjs';
 
 const ports = { redirect: 17890, dns: 15353, clash: 19090, direct: 17891 };
@@ -22,6 +23,19 @@ test('device targets fall back to block', () => {
   assert.equal(deviceTarget(devices[0], proxies), 'p-aaa');
   assert.equal(deviceTarget(devices[1], proxies), DIRECT_TAG);
   assert.equal(deviceTarget(devices[2], proxies), 'block');
+});
+
+test('a device switched off is blocked, Apple included, whatever its route', () => {
+  for (const device of devices) {
+    const off = { ...device, off: true };
+    assert.deepEqual([deviceTarget(off, proxies), appleTarget(off, proxies)], ['block', 'block']);
+  }
+});
+
+test('a device saved as blocked with a proxy loads switched off, with that proxy as its route', () => {
+  const load = (device) => normalizeState({ proxies, devices: [device] }).devices[0];
+  assert.deepEqual(load({ id: 'd', mode: 'block', proxyId: 'aaa' }), { id: 'd', mode: 'proxy', proxyId: 'aaa', off: true });
+  assert.equal(load({ id: 'd', mode: 'block', proxyId: 'gone' }).mode, 'block');
 });
 
 test('config routes each device by source IP through its selector', () => {
@@ -99,12 +113,12 @@ test('own dashboard bypasses the proxy only on its ports, matched before sniffin
   assert.ok(index < config.route.rules.findIndex((r) => r.action === 'sniff'));
 });
 
-test('switching proxy, Direct or Block does not change the structure hash', () => {
+test('switching proxy, Direct or off does not change the structure hash', () => {
   const hash = (list) => structureHash(buildConfig({ devices: list, proxies, ports, clashSecret: 's' }));
   const a = hash(devices);
   assert.equal(a, hash(devices.map((d) => (d.id === 'd1' ? { ...d, proxyId: 'bbb' } : d))));
   assert.equal(a, hash(devices.map((d) => (d.id === 'd1' ? { ...d, mode: 'direct' } : d))));
-  assert.equal(a, hash(devices.map((d) => (d.id === 'd2' ? { ...d, mode: 'block' } : d))));
+  assert.equal(a, hash(devices.map((d) => (d.id === 'd2' ? { ...d, off: true } : d))));
   assert.notEqual(a, hash(devices.slice(0, 2)));
 });
 

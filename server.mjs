@@ -204,8 +204,13 @@ function validateDevice(input, existingId) {
 }
 
 function validateTarget(device, input) {
+  if (input.off !== undefined) {
+    if (typeof input.off !== 'boolean') throw new HttpError(400, 'off must be true or false.');
+    device.off = input.off;
+  }
   if (input.mode !== undefined) {
-    if (!['proxy', 'direct', 'block'].includes(input.mode)) throw new HttpError(400, 'Unknown mode.');
+    // "block" is only ever the result of having no route; `off` is how a device is blocked.
+    if (!['proxy', 'direct'].includes(input.mode)) throw new HttpError(400, 'Unknown mode.');
     device.mode = input.mode;
   }
   if (input.proxyId !== undefined) {
@@ -333,7 +338,7 @@ async function handleApi(req, res, url) {
 
   if (route === '/devices' && method === 'POST') {
     const input = await readJson(req);
-    const device = { id: newId(), ...validateDevice(input), mode: 'block', proxyId: null, createdAt: Date.now() };
+    const device = { id: newId(), ...validateDevice(input), mode: 'block', proxyId: null, off: false, createdAt: Date.now() };
     validateTarget(device, input);
     store.data.devices.push(device);
     store.save();
@@ -347,8 +352,8 @@ async function handleApi(req, res, url) {
     if (deviceMatch[2] && method !== 'POST') throw new HttpError(405, 'Method not allowed');
     if (deviceMatch[2] === '/rotate') return send(res, 200, await rotateDevice(device));
     if (deviceMatch[2] === '/check') {
+      if (device.off || device.mode === 'block') return send(res, 200, { result: { ok: false, error: 'This device is blocked.' } });
       if (device.mode === 'direct') return send(res, 200, { result: await checkDirect() });
-      if (device.mode === 'block') return send(res, 200, { result: { ok: false, error: 'This device is blocked.' } });
       const proxy = store.data.proxies.find((p) => p.id === device.proxyId);
       if (!proxy) throw new HttpError(400, 'No proxy selected.');
       await runChecks([proxy]);
