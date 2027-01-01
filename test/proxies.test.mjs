@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { canRotate, parseProxyList, parseProxyToken, withNewSession } from '../lib/proxies.mjs';
+import { canRotate, connectionStrings, parseProxyList, parseProxyToken, withNewSession } from '../lib/proxies.mjs';
 
 test('parses spreadsheet rows with type and provider columns', () => {
   const text = [
@@ -57,4 +57,25 @@ test('a new session keeps everything but the session number', () => {
     assert.equal(canRotate({ username }), false, username);
   }
   assert.equal(canRotate({ username: 'sid-42' }), true);
+});
+
+test('the provider label is the row’s own, then the one given, then the gateway domain', () => {
+  const providers = (text, provider) => parseProxyList(text, { provider }).proxies.map((p) => p.provider);
+  const text = 'gw.acme.com:1:u:p\tRow label\ngw.acme.com:2:u:p\n1.2.3.4:3:u:p';
+  assert.deepEqual(providers(text, ' Acme  ISP '), ['Row label', 'Acme ISP', 'Acme ISP']);
+  assert.deepEqual(providers(text), ['Row label', 'acme', '']);
+  assert.deepEqual(providers('gw.acme.co.uk:1:u:p'), ['acme']);
+});
+
+test('connection strings import back as the same proxy', () => {
+  for (const proxy of [
+    { type: 'socks5', host: 'h.example', port: 1, username: 'us@er', password: 'p:w/#%,; é' },
+    { type: 'http', host: 'h.example', port: 1, username: 'u', password: '' },
+    { type: 'socks5', host: '1.2.3.4', port: 1, username: '', password: '' },
+  ]) {
+    const back = parseProxyList(connectionStrings(proxy).url).proxies[0];
+    for (const key of Object.keys(proxy)) assert.equal(back[key], proxy[key], key);
+  }
+  assert.equal(connectionStrings({ type: 'socks5', host: 'h.example', port: 1, username: 'u', password: 'p' }).plain, 'h.example:1:u:p');
+  assert.equal(connectionStrings({ type: 'socks5', host: 'h.example', port: 1, username: 'u:x', password: 'p' }).plain, null);
 });
