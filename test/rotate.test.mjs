@@ -167,6 +167,12 @@ test('a route change during the check wins over the pending new proxy', async ()
     // Actions only take POST; DELETE on one must not remove the device.
     assert.equal((await api('DELETE', `/devices/${added.device.id}/rotate`)).status, 405);
     assert.equal((await api('GET', '/state')).body.devices.length, 1);
+
+    // A label saved during the check carries over to the session that replaces the proxy.
+    const again = api('POST', `/devices/${added.device.id}/rotate`);
+    await new Promise((r) => setTimeout(r, 100));
+    await api('POST', '/proxies/label', { ids: [original.id], provider: 'New label' });
+    assert.equal((await again).body.proxy.provider, 'New label');
   } finally {
     child.kill();
     provider.server.close();

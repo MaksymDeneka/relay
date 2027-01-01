@@ -241,10 +241,12 @@ function deviceRow(device) {
       { 'data-label': 'Route' },
       h('button', { class: `route${blocked ? ' block' : ''}`, text: routeName(device), onclick: act(openPicker) }),
       data.proxies.some((p) => p.rotatable)
-        ? h('div', { class: 'm' }, h('button', { class: 'link', text: ui.rotating.has(device.id) ? 'getting new proxy…' : 'new proxy', title: 'New exit IP. Every phone reconnects for a moment.', disabled: ui.rotating.has(device.id), onclick: act(newProxy) }))
+        ? h('div', { class: 'm' }, proxy?.provider ? `${proxy.provider} · ` : null, h('button', { class: 'link', text: ui.rotating.has(device.id) ? 'getting new proxy…' : 'new proxy', title: 'New exit IP. Every phone reconnects for a moment.', disabled: ui.rotating.has(device.id), onclick: act(newProxy) }))
         : device.mode === 'proxy' && data.proxies.length > 1
-          ? h('div', { class: 'm' }, h('button', { class: 'link', text: 'next proxy', onclick: act(nextProxy) }))
-          : null,
+          ? h('div', { class: 'm' }, proxy?.provider ? `${proxy.provider} · ` : null, h('button', { class: 'link', text: 'next proxy', onclick: act(nextProxy) }))
+          : proxy?.provider
+            ? h('div', { class: 'm', text: proxy.provider })
+            : null,
     ),
     h('td', { 'data-label': 'Exit' }, exit),
     h(
@@ -273,6 +275,7 @@ function renderProxies() {
   fill(
     els.proxyActions,
     n ? h('button', { class: 'link', text: `Clear selection`, onclick: () => { ui.selected.clear(); renderProxies(); } }) : null,
+    n ? h('button', { class: 'link', text: `Label ${n}`, onclick: () => openLabel([...ui.selected].map(proxyById)) }) : null,
     n ? h('button', { class: 'link', text: `Check ${n}`, onclick: () => startChecks([...ui.selected]) }) : null,
     n ? h('button', { class: 'link danger', text: `Delete ${n}`, onclick: deleteSelected }) : null,
     !n && total ? h('button', { class: 'link', text: 'Check all', disabled: checking, onclick: () => startChecks(null) }) : null,
@@ -290,7 +293,7 @@ function renderProxies() {
       'tr',
       { 'data-key': p.id },
       h('td', { class: 'pick' }, h('input', { type: 'checkbox', checked: ui.selected.has(p.id) ? 'checked' : null, 'aria-label': `Select ${p.label}`, onchange: (e) => { e.target.checked ? ui.selected.add(p.id) : ui.selected.delete(p.id); renderProxies(); } })),
-      h('td', {}, h('span', { class: 'who', text: p.label, title: `${p.type === 'http' ? 'HTTP' : 'SOCKS5'} ${p.host}:${p.port}` }), p.type === 'http' ? h('span', { class: 'm', text: '  HTTP' }) : null),
+      h('td', {}, h('button', { class: 'who', text: p.label, title: 'Provider and connection string', onclick: () => openProxy(proxyById(p.id)) }), h('span', { class: 'm', text: [p.provider, p.type === 'http' ? 'HTTP' : null].filter(Boolean).map((t) => `  ${t}`).join(' ·') })),
       h('td', { class: 'exit' }, p.checking ? h('span', { class: 'm', text: 'Checking…' }) : check?.ok ? [h('span', { class: 'mono', text: check.ip }), h('span', { class: 'm', text: `  ${place(check)}` })] : check ? h('span', { class: 'm err', text: check.error }) : h('span', { class: 'm', text: '—' })),
       h('td', { class: 'lat m', text: check?.ok ? `${(check.ms / 1000).toFixed(1)} s` : '' }),
       h('td', { class: 'used m', text: p.usedBy.map((id) => deviceById(id)?.name).filter(Boolean).join(', ') }),
@@ -419,10 +422,13 @@ function openDialog(title, body, footer) {
       footer ? h('div', { class: 'dlg-foot' }, footer) : null,
     ),
   );
-  dialog.showModal();
+  if (!dialog.open) dialog.showModal();
   // showModal focuses the first control (Close); keep the ring off until the keyboard is used.
   if (document.activeElement?.textContent === 'Close') document.activeElement.blur();
 }
+
+/** Whether the dialog this element was made for is still the open one. */
+const showing = (el) => dialog.open && dialog.contains(el);
 
 dialog.addEventListener('click', (e) => {
   if (e.target === dialog) dialog.close();
@@ -441,7 +447,7 @@ function openPicker(device) {
   const draw = () => {
     const q = search.value.trim().toLowerCase();
     const proxies = data.proxies
-      .filter((p) => !q || [p.label, p.lastCheck?.ip, p.lastCheck?.city, p.lastCheck?.region].join(' ').toLowerCase().includes(q))
+      .filter((p) => !q || [p.label, p.provider, p.lastCheck?.ip, p.lastCheck?.city, p.lastCheck?.region].join(' ').toLowerCase().includes(q))
       .sort((a, b) => (b.id === device.proxyId) - (a.id === device.proxyId) || !!a.usedBy.length - !!b.usedBy.length || (b.lastCheck?.ok ? 1 : 0) - (a.lastCheck?.ok ? 1 : 0));
     fill(
       list,
@@ -450,7 +456,8 @@ function openPicker(device) {
       proxies.slice(0, 200).map((p) => {
         const current = device.mode === 'proxy' && device.proxyId === p.id;
         const others = p.usedBy.filter((id) => id !== device.id).map((id) => deviceById(id)?.name).filter(Boolean);
-        const meta = p.lastCheck?.ok ? `${p.lastCheck.ip} · ${place(p.lastCheck)}` : p.lastCheck ? `Not working: ${p.lastCheck.error}` : 'Not checked';
+        const exit = p.lastCheck?.ok ? `${p.lastCheck.ip} · ${place(p.lastCheck)}` : p.lastCheck ? `Not working: ${p.lastCheck.error}` : 'Not checked';
+        const meta = [p.provider, exit].filter(Boolean).join(' · ');
         return option(p.label, meta, current ? 'current' : others.length ? `used by ${others.join(', ')}` : null, current, () => choose({ mode: 'proxy', proxyId: p.id }, `${device.name} → ${p.label}`));
       }),
     );
@@ -520,7 +527,75 @@ function openDeviceDialog(device) {
   name.focus();
 }
 
+function providerInput(value = '') {
+  const names = [...new Set(data.proxies.map((p) => p.provider).filter(Boolean))].sort();
+  return [
+    h('input', { class: 'input', value, placeholder: 'Proxiware ISP', maxLength: 60, list: 'providers', autocomplete: 'off', 'aria-label': 'Provider' }),
+    h('datalist', { id: 'providers' }, names.map((name) => h('option', { value: name }))),
+  ];
+}
+
+/** Provider label for one or more proxies; for one, also its connection string. */
+function openLabel(proxies, extra = null, title = `Label ${proxies.length} prox${proxies.length === 1 ? 'y' : 'ies'}`) {
+  const ids = proxies.map((p) => p.id);
+  const current = new Set(proxies.map((p) => p.provider));
+  const [input, names] = providerInput(current.size === 1 ? [...current][0] : '');
+  const error = h('div', { class: 'err' });
+  const save = h('button', {
+    class: 'btn',
+    text: 'Save',
+    onclick: async () => {
+      save.disabled = true;
+      try {
+        await api('POST', '/proxies/label', { ids, provider: input.value });
+        if (showing(save)) dialog.close();
+        ui.selected.clear();
+        toast('Saved');
+        refresh();
+      } catch (e) {
+        error.textContent = e.message;
+        save.disabled = false;
+      }
+    },
+  });
+  input.addEventListener('keydown', (e) => e.key === 'Enter' && !save.disabled && save.click());
+  openDialog(title, [h('div', { class: 'field' }, h('label', { text: 'Provider' }), input, names), extra, error], [h('span', { class: 'spacer' }), save]);
+}
+
+async function openProxy(proxy) {
+  if (!proxy) return;
+  const strings = h('div', { class: 'field' }, h('label', { text: 'Connection string' }), h('div', { class: 'hint', text: 'Loading…' }));
+  openLabel([proxy], strings, proxy.label);
+  document.activeElement?.blur();
+  try {
+    const { url, plain } = await api('GET', `/proxies/${proxy.id}`);
+    fill(strings, h('label', { text: 'Connection string' }), [url, plain].filter(Boolean).map(copyRow), h('div', { class: 'hint', text: proxy.hasPassword ? 'Includes the password.' : 'This proxy has no password.' }));
+  } catch (e) {
+    fill(strings, h('label', { text: 'Connection string' }), h('div', { class: 'err', text: e.message }));
+  }
+}
+
+function copyRow(value) {
+  const code = h('code', { class: 'mono', text: value });
+  const copy = h('button', {
+    class: 'link',
+    text: 'Copy',
+    onclick: async () => {
+      try {
+        await navigator.clipboard.writeText(value);
+        copy.textContent = 'Copied';
+        setTimeout(() => (copy.textContent = 'Copy'), 1500);
+      } catch {
+        // No clipboard access: select it so it can be copied by hand.
+        getSelection().selectAllChildren(code);
+      }
+    },
+  });
+  return h('div', { class: 'copy-row' }, code, copy);
+}
+
 function openImport() {
+  const [provider, names] = providerInput();
   const text = h('textarea', { class: 'input', placeholder: 'host:port:user:pass\nsocks5://user:pass@host:port\nhttp://user:pass@host:port', spellcheck: 'false' });
   const result = h('div', { class: 'hint' });
   const go = h('button', {
@@ -529,20 +604,22 @@ function openImport() {
     onclick: async () => {
       go.disabled = true;
       try {
-        const res = await api('POST', '/proxies/import', { text: text.value, check: true });
+        const res = await api('POST', '/proxies/import', { text: text.value, provider: provider.value, check: true });
         const parts = [`${res.added} added`, res.duplicates ? `${res.duplicates} already listed` : null, res.errors.length ? `${res.errors.length} lines not understood` : null].filter(Boolean).join(' · ');
         report(res, parts);
-        await refresh();
-        if (res.added) pollChecks();
-        if (!res.errors.length) dialog.close();
-        else fill(result, h('div', { class: 'err', text: parts }), res.errors.slice(0, 6).map((e) => h('div', { class: 'mono', text: `line ${e.line}: ${e.text}` })));
+        refresh().then(() => res.added && pollChecks());
+        // One new proxy: show what was added. Several: the list shows them, each opens the same view.
+        // If this dialog was closed while importing, leave whatever is open now alone.
+        if (!res.errors.length) {
+          if (showing(go)) res.added === 1 ? openProxy(res.proxies[0]) : dialog.close();
+        } else fill(result, h('div', { class: 'err', text: parts }), res.errors.slice(0, 6).map((e) => h('div', { class: 'mono', text: `line ${e.line}: ${e.text}` })));
       } catch (e) {
         fill(result, h('div', { class: 'err', text: e.message }));
       }
       go.disabled = false;
     },
   });
-  openDialog('Import proxies', [h('div', { class: 'hint', text: 'One per line. Rows copied from a spreadsheet work too. New proxies are checked right away.' }), text, result], [h('span', { class: 'spacer' }), go]);
+  openDialog('Import proxies', [h('div', { class: 'hint', text: 'One per line. Rows copied from a spreadsheet work too. New proxies are checked right away.' }), text, h('div', { class: 'field' }, h('label', { text: 'Provider (optional)' }), provider, names, h('div', { class: 'hint', text: 'Left empty, the name comes from the proxy’s address, if it has one.' })), result], [h('span', { class: 'spacer' }), go]);
   text.focus();
 }
 

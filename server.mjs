@@ -9,7 +9,7 @@ import { Gateway } from './lib/gateway.mjs';
 import { readIPv6Exposure } from './lib/ipv6.mjs';
 import { isPrivateIPv4, isValidIPv4, lanInterfaces, networkSummary } from './lib/network.mjs';
 import { PacketFilter } from './lib/pf.mjs';
-import { canRotate, parseProxyList, withNewSession } from './lib/proxies.mjs';
+import { canRotate, cleanProvider, connectionStrings, parseProxyList, withNewSession } from './lib/proxies.mjs';
 import { SingBox } from './lib/singbox.mjs';
 import { Store } from './lib/store.mjs';
 
@@ -272,7 +272,8 @@ async function rotateDevice(device) {
         failure = 'the provider kept giving an exit IP already in use';
         continue;
       }
-      const proxy = { ...candidate, rotated: true, addedAt: Date.now(), lastCheck: result };
+      // The label can have been edited during the check.
+      const proxy = { ...candidate, provider: template.provider, rotated: true, addedAt: Date.now(), lastCheck: result };
       const previous = device.proxyId;
       store.data.proxies.push(proxy);
       device.mode = 'proxy';
@@ -378,15 +379,33 @@ async function handleApi(req, res, url) {
   }
 
   if (route === '/proxies/import' && method === 'POST') {
-    const { text, check } = await readJson(req);
-    const { proxies, errors } = parseProxyList(text);
+    const { text, check, provider } = await readJson(req);
+    const { proxies, errors } = parseProxyList(text, { provider });
     const existing = new Set(store.data.proxies.map((p) => p.id));
     const added = proxies.filter((p) => !existing.has(p.id)).map((p) => ({ ...p, addedAt: Date.now(), lastCheck: null }));
     store.data.proxies.push(...added);
     store.save();
     const report = added.length ? await applyAndReport() : { applied: true };
     if (check && added.length) runChecks(added).catch(() => {});
-    return send(res, 200, { added: added.length, duplicates: proxies.length - added.length, errors, ...report });
+    return send(res, 200, { added: added.length, proxies: added.map((p) => publicProxy(p, store.data.devices)), duplicates: proxies.length - added.length, errors, ...report });
+  }
+
+  // Kept out of /state, which every open dashboard polls: this one includes the password.
+  const proxyMatch = route.match(/^\/proxies\/([a-f0-9]{12})$/);
+  if (proxyMatch && method === 'GET') {
+    const proxy = store.data.proxies.find((p) => p.id === proxyMatch[1]);
+    if (!proxy) throw new HttpError(404, 'That proxy no longer exists.');
+    return send(res, 200, connectionStrings(proxy));
+  }
+
+  if (route === '/proxies/label' && method === 'POST') {
+    const { ids, provider } = await readJson(req);
+    if (!Array.isArray(ids)) throw new HttpError(400, 'Pass a list of proxy ids.');
+    const list = store.data.proxies.filter((p) => ids.includes(p.id));
+    if (!list.length) throw new HttpError(404, 'That proxy no longer exists.');
+    for (const proxy of list) proxy.provider = cleanProvider(provider);
+    store.save();
+    return send(res, 200, { labeled: list.length });
   }
 
   if (route === '/proxies/check' && method === 'POST') {

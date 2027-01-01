@@ -149,7 +149,13 @@ http://user:pass@host:port
 185	socks	host:port:user:pass	provider      (rows copied from a spreadsheet)
 ```
 
-Labels come from `sid-NNN` in the username, and the flag from `country-xx`. **Check** looks up
+**Provider** labels a whole import; a provider column in a row wins over it. Left empty, the label
+is the gateway's domain name (`unlimited.proxiware.com` → `proxiware`), and a bare IP has none.
+Select proxies and use **Label** to change several at once. Click a proxy to edit its label and to
+see or copy its connection string, password included; anyone signed in to the dashboard can. Importing
+a single proxy opens that view.
+
+Names come from `sid-NNN` in the username, and the flag from `country-xx`. **Check** looks up
 each proxy's exit IP, location and latency through the proxy itself (HTTPS to ipinfo.io on port
 443, which proxies limited to web ports allow).
 

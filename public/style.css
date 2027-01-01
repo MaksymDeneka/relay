@@ -88,6 +88,8 @@ dialog::backdrop { background: rgba(10, 10, 9, .72); }
 .input:focus { border-color: #4a4a46; }
 textarea.input { min-height: 180px; resize: vertical; font-family: ui-monospace, Menlo, monospace; font-size: 12px; line-height: 1.5; }
 .hint { color: var(--t3); font-size: 12px; line-height: 1.5; }
+.copy-row { display: flex; gap: 12px; align-items: flex-start; background: var(--bg); border-radius: 8px; padding: 9px 11px; }
+.copy-row code { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.5; color: var(--t2); user-select: all; }
 .check-row { display: flex; gap: 8px; align-items: center; color: var(--t2); font-size: 12.5px; }
 
 .options { display: flex; flex-direction: column; }
@@ -110,6 +112,7 @@ pre.log { margin: 0; background: var(--bg); border-radius: 8px; padding: 12px; m
 @media (max-width: 760px) {
   body { padding: 22px 14px 40px; }
   .card { padding: 18px; }
+  .card-head { flex-wrap: wrap; }
   table, tbody { display: block; width: 100%; }
   thead { display: none; }
   #devices tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; border-top: 1px solid var(--line); padding: 16px 0; }
